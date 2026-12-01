@@ -29,6 +29,9 @@ ENDPOINT_VOLUME_MIC_SET = "/api/volume/microphone/set"
 # Other writable endpoints used by select / button entities.
 ENDPOINT_MOTOR_SET_MODE = "/api/motors/set_mode/{mode}"  # path-templated
 ENDPOINT_MOVE_WAKE_UP = "/api/move/play/wake_up"
+ENDPOINT_MOVE_GOTO = "/api/move/goto"
+ENDPOINT_MOVE_RUNNING = "/api/move/running"
+ENDPOINT_HEAD_STATE = "/api/state/full?with_antenna_positions=false"
 
 # Daemon lifecycle endpoints — the canonical wake/sleep on the
 # Wireless unit, where "asleep" means the backend is fully stopped

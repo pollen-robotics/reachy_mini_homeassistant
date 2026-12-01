@@ -31,12 +31,14 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 from typing import Any
 
 import aiohttp
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT
 from homeassistant.core import HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
@@ -49,8 +51,11 @@ from .const import (
     ENDPOINT_APP_LOCK,
     ENDPOINT_APPS_LIST_INSTALLED,
     ENDPOINT_DOA,
+    ENDPOINT_HEAD_STATE,
+    ENDPOINT_MOVE_GOTO,
     ENDPOINT_MOVE_LIST,
     ENDPOINT_MOVE_PLAY,
+    ENDPOINT_MOVE_RUNNING,
     ENDPOINT_STATUS,
     ENDPOINT_VOLUME_MIC,
     ENDPOINT_VOLUME_SPEAKER,
@@ -58,6 +63,19 @@ from .const import (
 )
 
 _LOGGER = logging.getLogger(__name__)
+
+_HEAD_STEP = math.radians(10)
+_HEAD_PAN_LIMIT = math.radians(35)
+_HEAD_TILT_LIMIT = math.radians(20)
+_HEAD_MOVE_DURATION = 0.4
+_HEAD_POSE_FIELDS = ("x", "y", "z", "roll", "pitch", "yaw")
+
+
+def _nudge_angle(angle: float, delta: float, lower: float, upper: float) -> float:
+    """Step towards a limit without jumping back from an existing pose."""
+    if delta > 0:
+        return angle + min(delta, max(0.0, upper - angle))
+    return angle - min(-delta, max(0.0, angle - lower))
 
 
 def _derive_awake(motor_mode: str | None, daemon_state: str | None) -> bool | None:
@@ -114,6 +132,7 @@ class ReachyMiniCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         )
         self._entry = entry
         self._session = async_get_clientsession(hass)
+        self._head_move_lock = asyncio.Lock()
         # Recorded-move catalogs. Populated once at setup-time via
         # async_load_move_lists. Stable at runtime — not in the per-tick
         # fan-out poll. Keyed by full HF dataset path.
@@ -162,9 +181,13 @@ class ReachyMiniCoordinator(DataUpdateCoordinator[dict[str, Any]]):
             return None
 
     async def async_post(
-        self, path: str, *, body: dict[str, Any] | None = None
+        self,
+        path: str,
+        *,
+        body: dict[str, Any] | None = None,
+        refresh: bool = True,
     ) -> None:
-        """POST to a daemon endpoint and refresh coordinator state.
+        """POST to a daemon endpoint and optionally refresh coordinator state.
 
         Shared helper for the integration's writable entities
         (number sliders, select dropdowns, action buttons). Logs and
@@ -184,7 +207,70 @@ class ReachyMiniCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         except (aiohttp.ClientError, TimeoutError) as err:
             _LOGGER.warning("Reachy Mini POST %s failed: %s", path, err)
             raise
-        await self.async_request_refresh()
+        if refresh:
+            await self.async_request_refresh()
+
+    async def async_look(self, direction: str) -> None:
+        """Step the camera head relative to its live pose, or face forward."""
+        async with self._head_move_lock:
+            state, running = await asyncio.gather(
+                self._fetch_json(ENDPOINT_HEAD_STATE),
+                self._fetch_json(ENDPOINT_MOVE_RUNNING),
+            )
+            if not isinstance(state, dict) or not isinstance(running, list):
+                raise HomeAssistantError("Could not read the Reachy Mini motion state")
+            if state.get("control_mode") != "enabled":
+                raise HomeAssistantError(
+                    "Enable the Reachy Mini motors to move the camera"
+                )
+            if running:
+                raise HomeAssistantError("Reachy Mini is already running a move")
+
+            head = state.get("head_pose")
+            body_yaw = state.get("body_yaw")
+            if not isinstance(head, dict) or not all(
+                type(value) in (float, int) and math.isfinite(value)
+                for value in (body_yaw, *(head.get(key) for key in _HEAD_POSE_FIELDS))
+            ):
+                raise HomeAssistantError("Could not read the Reachy Mini head pose")
+
+            pose = {key: head[key] for key in _HEAD_POSE_FIELDS}
+            target = pose.copy()
+            if direction == "center":
+                target.update(roll=0.0, pitch=0.0, yaw=body_yaw)
+            elif direction in ("left", "right"):
+                # Choose the yaw representation nearest the body. The daemon
+                # expects yaw in world coordinates and positive yaw turns left.
+                yaw = body_yaw + math.remainder(pose["yaw"] - body_yaw, math.tau)
+                delta = _HEAD_STEP if direction == "left" else -_HEAD_STEP
+                stepped_yaw = _nudge_angle(
+                    yaw,
+                    delta,
+                    max(-math.pi, body_yaw - _HEAD_PAN_LIMIT),
+                    min(math.pi, body_yaw + _HEAD_PAN_LIMIT),
+                )
+                if stepped_yaw != yaw:
+                    target["yaw"] = math.remainder(stepped_yaw, math.tau)
+            elif direction in ("up", "down"):
+                # Positive pitch tilts the camera down.
+                delta = _HEAD_STEP if direction == "down" else -_HEAD_STEP
+                target["pitch"] = _nudge_angle(
+                    pose["pitch"], delta, -_HEAD_TILT_LIMIT, _HEAD_TILT_LIMIT
+                )
+            else:
+                raise ValueError(f"Unknown look direction: {direction}")
+
+            if target == pose:
+                return
+            await self.async_post(
+                ENDPOINT_MOVE_GOTO,
+                body={
+                    "head_pose": target,
+                    "body_yaw": body_yaw,
+                    "duration": _HEAD_MOVE_DURATION,
+                },
+                refresh=False,
+            )
 
     async def _async_update_data(self) -> dict[str, Any]:
         """Poll all endpoints in parallel and assemble the unified dict."""

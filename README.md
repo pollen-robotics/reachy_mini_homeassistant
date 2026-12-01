@@ -18,7 +18,7 @@ instance, polls the robot's daemon every 30 s, and exposes:
 - writable **number sliders** for speaker and microphone volume,
 - one-shot action **buttons** for wake up, go to sleep, stop/restart
   the running app, play a test sound, restart the daemon, play
-  emotion, play dance, and start the selected app.
+  emotion, play dance, start the selected app, and aim the camera.
 
 Auto-discovery uses the `_reachy-mini._tcp.local.` mDNS advertisement
 the daemon ships out of the box. Polling fans out to several of the
@@ -96,6 +96,55 @@ its stable `unit_id` (a hash of the audio device serial). Underneath:
 | Entity | Notes |
 |---|---|
 | Camera | MJPEG live view (~10 fps) + stills. HA consumes the robot's WebRTC camera producer (`ws://<robot>:8443`) through one shared session; available only while the robot is awake. |
+
+#### Aim the camera from the dashboard
+
+The **Look left**, **Look right**, **Look up**, and **Look down** buttons
+move the head in 10° steps. **Center camera** levels the head and points
+it in the direction the body is facing. Wake the robot and enable its
+motors before using the buttons.
+
+Add a [Picture Glance card](https://www.home-assistant.io/dashboards/picture-glance/#creating-a-card-to-control-the-camera)
+to put the controls on the live view. Paste this example into the card's
+code editor and replace the example entity IDs with those on your Reachy
+Mini device page.
+
+```yaml
+type: picture-glance
+camera_image: camera.reachy_mini_abcd_camera
+camera_view: live
+entities:
+  - entity: button.reachy_mini_abcd_look_left
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.reachy_mini_abcd_look_left
+  - entity: button.reachy_mini_abcd_look_up
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.reachy_mini_abcd_look_up
+  - entity: button.reachy_mini_abcd_center_camera
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.reachy_mini_abcd_center_camera
+  - entity: button.reachy_mini_abcd_look_down
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.reachy_mini_abcd_look_down
+  - entity: button.reachy_mini_abcd_look_right
+    tap_action:
+      action: perform-action
+      perform_action: button.press
+      target:
+        entity_id: button.reachy_mini_abcd_look_right
+```
 
 ### Select (writable dropdown)
 
