@@ -17,9 +17,8 @@ from homeassistant.components.button import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
-from homeassistant.helpers.entity_platform import AddEntitiesCallback
-
 from homeassistant.exceptions import HomeAssistantError
+from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import (
     DAEMON_STATE_RUNNING,
@@ -57,6 +56,21 @@ GOTO_SLEEP_DESCRIPTION = ButtonEntityDescription(
     key="goto_sleep",
     translation_key="goto_sleep",
     icon="mdi:sleep",
+)
+
+HEAD_BUTTONS = tuple(
+    ButtonEntityDescription(
+        key=f"look_{direction}",
+        translation_key=f"look_{direction}",
+        icon=icon,
+    )
+    for direction, icon in (
+        ("left", "mdi:arrow-left"),
+        ("up", "mdi:arrow-up"),
+        ("center", "mdi:crosshairs"),
+        ("down", "mdi:arrow-down"),
+        ("right", "mdi:arrow-right"),
+    )
 )
 
 BUTTONS: tuple[ReachyMiniButtonDescription, ...] = (
@@ -125,6 +139,7 @@ async def async_setup_entry(
         ReachyMiniWakeUpButton(coordinator, entry),
         ReachyMiniGotoSleepButton(coordinator, entry),
         *(ReachyMiniButton(coordinator, entry, desc) for desc in BUTTONS),
+        *(ReachyMiniHeadButton(coordinator, entry, desc) for desc in HEAD_BUTTONS),
     ]
     for description in PLAY_MOVE_BUTTONS:
         # Mirror the select gate: only create a play button if the
@@ -159,6 +174,36 @@ class ReachyMiniButton(ReachyMiniEntity, ButtonEntity):
     async def async_press(self) -> None:
         """POST to the button's endpoint; coordinator refreshes on success."""
         await self.coordinator.async_post(self.entity_description.post_path)
+
+
+class ReachyMiniHeadButton(ReachyMiniEntity, ButtonEntity):
+    """Move the camera by nudging the robot's head."""
+
+    def __init__(
+        self,
+        coordinator: ReachyMiniCoordinator,
+        entry: ConfigEntry,
+        description: ButtonEntityDescription,
+    ) -> None:
+        """Bind one camera movement to the coordinator."""
+        super().__init__(coordinator, entry, description.key)
+        self.entity_description = description
+
+    @property
+    def available(self) -> bool:
+        """The head can move while the daemon is running with torque enabled."""
+        data = self.coordinator.data or {}
+        return (
+            super().available
+            and data.get("daemon_state") == DAEMON_STATE_RUNNING
+            and data.get("motor_mode") == "enabled"
+        )
+
+    async def async_press(self) -> None:
+        """Send the selected camera movement."""
+        await self.coordinator.async_look(
+            self.entity_description.key.removeprefix("look_")
+        )
 
 
 class ReachyMiniWakeUpButton(ReachyMiniEntity, ButtonEntity):

@@ -177,7 +177,12 @@
       "restart_daemon": { "name": "Restart daemon" },
       "play_emotion": { "name": "Play emotion" },
       "play_dance": { "name": "Play dance" },
-      "start_app": { "name": "Start app" }
+      "start_app": { "name": "Start app" },
+      "look_left": { "name": "Look left" },
+      "look_up": { "name": "Look up" },
+      "look_center": { "name": "Center camera" },
+      "look_down": { "name": "Look down" },
+      "look_right": { "name": "Look right" }
     },
     "camera": {
       "camera": { "name": "Camera" }
