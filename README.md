@@ -16,7 +16,7 @@ instance, polls the robot's daemon every 30 s, and exposes:
 - writable **selects** for motor mode (enabled / disabled /
   gravity compensation), emotion, dance, and app,
 - writable **number sliders** for speaker and microphone volume,
-- one-shot action **buttons** for wake up, go to sleep, stop/restart
+- one-shot action **buttons** for wake up, standby, deep sleep, stop/restart
   the running app, play a test sound, restart the daemon, play
   emotion, play dance, and start the selected app.
 
@@ -121,8 +121,9 @@ the value actually applied.
 
 | Entity | Action | Notes |
 |---|---|---|
-| Wake up | `POST /api/move/play/wake_up` | Goes through the wake-up move; the "Awake" binary sensor follows. |
-| Go to sleep | `POST /api/move/play/goto_sleep` | Plays the sleep move and releases torque. |
+| Wake up | `POST /api/daemon/start?wake_up=true`, or `POST /api/motors/set_mode/enabled` + `POST /api/move/play/wake_up` when the backend is running | Wakes the robot from deep sleep or standby; the "Awake" binary sensor follows. |
+| Standby | `POST /api/move/play/goto_sleep` | Plays the sleep move and releases torque but keeps the daemon backend (and its antenna wake watcher) running, so the robot can be woken from the antennas. Needs daemon v1.9+. |
+| Deep sleep | `POST /api/daemon/stop?goto_sleep=true` | Plays the sleep move, releases torque and stops the daemon backend, like the dashboard's sleep. Use Wake up to bring it back. |
 | Stop current app | `POST /api/apps/stop-current-app` | Kills the currently running managed app (no-op when free). |
 | Restart current app | `POST /api/apps/restart-current-app` | Stop + start the current app — handy if it got stuck. |
 | Play test sound | `POST /api/volume/test-sound` | Plays `impatient1.wav` — quick speaker check. |

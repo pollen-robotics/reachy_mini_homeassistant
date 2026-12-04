@@ -39,6 +39,11 @@ ENDPOINT_MOVE_WAKE_UP = "/api/move/play/wake_up"
 ENDPOINT_DAEMON_START_WAKE = "/api/daemon/start?wake_up=true"
 ENDPOINT_DAEMON_STOP_SLEEP = "/api/daemon/stop?goto_sleep=true"
 
+# Standby (daemon v1.9+): plays the sleep move and releases motor torque
+# but keeps the backend running, so the antenna wake watcher stays
+# active and Wake up only needs to re-enable motors and play the move.
+ENDPOINT_MOVE_GOTO_SLEEP = "/api/move/play/goto_sleep"
+
 # /api/daemon/status "state" value while the backend is up. Anything
 # else (stopped, not_initialized, starting, stopping, error) means the
 # backend-gated endpoints are unusable.

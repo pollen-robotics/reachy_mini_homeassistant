@@ -33,6 +33,7 @@ from .const import (
     ENDPOINT_DAEMON_START_WAKE,
     ENDPOINT_DAEMON_STOP_SLEEP,
     ENDPOINT_MOTOR_SET_MODE,
+    ENDPOINT_MOVE_GOTO_SLEEP,
     ENDPOINT_MOVE_WAKE_UP,
     ENDPOINT_VOLUME_TEST_SOUND,
 )
@@ -53,10 +54,18 @@ WAKE_UP_DESCRIPTION = ButtonEntityDescription(
     icon="mdi:weather-sunny",
 )
 
+# Shown as "Deep sleep"; the key keeps its original name so existing
+# entities keep their unique ID.
 GOTO_SLEEP_DESCRIPTION = ButtonEntityDescription(
     key="goto_sleep",
     translation_key="goto_sleep",
     icon="mdi:sleep",
+)
+
+STANDBY_DESCRIPTION = ButtonEntityDescription(
+    key="standby",
+    translation_key="standby",
+    icon="mdi:power-sleep",
 )
 
 BUTTONS: tuple[ReachyMiniButtonDescription, ...] = (
@@ -124,6 +133,7 @@ async def async_setup_entry(
     entities: list[ButtonEntity] = [
         ReachyMiniWakeUpButton(coordinator, entry),
         ReachyMiniGotoSleepButton(coordinator, entry),
+        ReachyMiniStandbyButton(coordinator, entry),
         *(ReachyMiniButton(coordinator, entry, desc) for desc in BUTTONS),
     ]
     for description in PLAY_MOVE_BUTTONS:
@@ -197,11 +207,12 @@ class ReachyMiniWakeUpButton(ReachyMiniEntity, ButtonEntity):
 
 
 class ReachyMiniGotoSleepButton(ReachyMiniEntity, ButtonEntity):
-    """Put the robot to sleep the way the dashboard does.
+    """Put the robot into deep sleep the way the dashboard does.
 
     The daemon stop endpoint plays the sleep move, disables motor
-    torque and stops the backend — the bare goto_sleep move endpoint
-    does only the move, leaving torque on and the robot "awake".
+    torque and stops the backend, so nothing (antennas included) wakes
+    the robot until Wake up starts the backend again. See the Standby
+    button for a lighter sleep that keeps the backend running.
     """
 
     entity_description = GOTO_SLEEP_DESCRIPTION
@@ -222,6 +233,35 @@ class ReachyMiniGotoSleepButton(ReachyMiniEntity, ButtonEntity):
                 "Reachy Mini is already asleep (daemon backend stopped)"
             )
         await self.coordinator.async_post(ENDPOINT_DAEMON_STOP_SLEEP)
+
+
+class ReachyMiniStandbyButton(ReachyMiniEntity, ButtonEntity):
+    """Put the robot in standby, keeping the daemon backend running.
+
+    The goto_sleep move endpoint plays the sleep move and releases motor
+    torque (daemon v1.9+) without stopping the backend, so the antenna
+    wake watcher keeps running. Wake up already handles this state: it
+    re-enables motors before the wake move.
+    """
+
+    entity_description = STANDBY_DESCRIPTION
+
+    def __init__(
+        self,
+        coordinator: ReachyMiniCoordinator,
+        entry: ConfigEntry,
+    ) -> None:
+        """Wire the button to the coordinator."""
+        super().__init__(coordinator, entry, STANDBY_DESCRIPTION.key)
+
+    async def async_press(self) -> None:
+        """Play the sleep move; explain if the backend is stopped."""
+        data = self.coordinator.data or {}
+        if data.get("daemon_state") != DAEMON_STATE_RUNNING:
+            raise HomeAssistantError(
+                "Reachy Mini is already asleep (daemon backend stopped)"
+            )
+        await self.coordinator.async_post(ENDPOINT_MOVE_GOTO_SLEEP)
 
 
 class ReachyMiniPlayMoveButton(ReachyMiniEntity, ButtonEntity):
