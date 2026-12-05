@@ -10,7 +10,9 @@ In that state every `/api/motors/*` and `/api/move/*` endpoint returns
   the official dashboard).
 - When the backend IS running but torque is off, the bare wake move
   plays the sound without moving; the button must enable motors first.
-- Go to sleep mirrors the dashboard's `POST /api/daemon/stop?goto_sleep=true`.
+- Deep sleep mirrors the dashboard's `POST /api/daemon/stop?goto_sleep=true`.
+- Standby plays `POST /api/move/play/goto_sleep`, which releases torque but
+  keeps the backend (and the antenna wake watcher) running.
 """
 
 from __future__ import annotations
@@ -22,8 +24,11 @@ from homeassistant.exceptions import HomeAssistantError
 
 from custom_components.reachy_mini.button import (
     ReachyMiniGotoSleepButton,
+    ReachyMiniStandbyButton,
     ReachyMiniWakeUpButton,
+    async_setup_entry,
 )
+from custom_components.reachy_mini.const import DOMAIN
 from custom_components.reachy_mini.select import ReachyMiniMotorModeSelect
 
 from .conftest import BASE_URL
@@ -155,6 +160,77 @@ async def test_sleep_button_errors_when_already_asleep(
         await button.async_press()
 
     assert not aioclient_mock.mock_calls
+
+
+async def test_standby_button_plays_sleep_move_when_running(
+    hass, coordinator, config_entry, aioclient_mock
+) -> None:
+    """Standby plays the sleep move and leaves the daemon running."""
+    coordinator.async_set_updated_data(
+        {"daemon_state": "running", "motor_mode": "enabled"}
+    )
+    aioclient_mock.post(f"{BASE_URL}/api/move/play/goto_sleep", json={"uuid": "u"})
+    button = ReachyMiniStandbyButton(coordinator, config_entry)
+
+    with patch.object(coordinator, "async_request_refresh", AsyncMock()):
+        await button.async_press()
+
+    assert _posts(aioclient_mock) == [
+        ("POST", "/api/move/play/goto_sleep", ""),
+    ]
+
+
+async def test_standby_button_errors_when_daemon_stopped(
+    hass, coordinator, config_entry, aioclient_mock
+) -> None:
+    """Standby needs the backend; while deep asleep it explains, no HTTP."""
+    coordinator.async_set_updated_data({"daemon_state": "stopped"})
+    button = ReachyMiniStandbyButton(coordinator, config_entry)
+
+    with pytest.raises(HomeAssistantError, match="asleep"):
+        await button.async_press()
+
+    assert not aioclient_mock.mock_calls
+
+
+async def test_wake_button_wakes_from_standby(
+    hass, coordinator, config_entry, aioclient_mock
+) -> None:
+    """After standby (backend up, torque off), wake re-enables motors."""
+    coordinator.async_set_updated_data(
+        {"daemon_state": "running", "motor_mode": "enabled"}
+    )
+    aioclient_mock.post(f"{BASE_URL}/api/move/play/goto_sleep", json={"uuid": "u"})
+    aioclient_mock.post(f"{BASE_URL}/api/motors/set_mode/enabled", json={})
+    aioclient_mock.post(f"{BASE_URL}/api/move/play/wake_up", json={"uuid": "u"})
+
+    with patch.object(coordinator, "async_request_refresh", AsyncMock()):
+        await ReachyMiniStandbyButton(coordinator, config_entry).async_press()
+        coordinator.async_set_updated_data(
+            {"daemon_state": "running", "motor_mode": "disabled"}
+        )
+        await ReachyMiniWakeUpButton(coordinator, config_entry).async_press()
+
+    assert _posts(aioclient_mock) == [
+        ("POST", "/api/move/play/goto_sleep", ""),
+        ("POST", "/api/motors/set_mode/enabled", ""),
+        ("POST", "/api/move/play/wake_up", ""),
+    ]
+
+
+async def test_setup_creates_standby_and_deep_sleep_buttons(
+    hass, coordinator, config_entry
+) -> None:
+    """Both sleep buttons exist; deep sleep keeps its original unique ID."""
+    hass.data.setdefault(DOMAIN, {})[config_entry.entry_id] = coordinator
+    added = []
+
+    await async_setup_entry(hass, config_entry, added.extend)
+
+    unique_ids = {entity.unique_id for entity in added}
+    unit_id = config_entry.data["unit_id"]
+    assert f"{unit_id}_goto_sleep" in unique_ids
+    assert f"{unit_id}_standby" in unique_ids
 
 
 async def test_motor_mode_select_errors_when_daemon_stopped(
