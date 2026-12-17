@@ -22,7 +22,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: ${{ matrix.python }}
-      - run: python -m pip install "av==19.0.0" "aiortc==1.16.0" aiohttp
+      # HA 2026.10.1's pins; aiortc 1.16.0 receives no media with cryptography 51.
+      - run: python -m pip install "av==19.0.0" "aiortc==1.16.0" "cryptography==50.0.1" "pyopenssl==26.4.0" aiohttp
       - run: python -m pip check
       - run: python scripts/check_av19_media.py
   homeassistant:
