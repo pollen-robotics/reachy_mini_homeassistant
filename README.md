@@ -51,10 +51,8 @@ extra protocols, no broker, no auth.
    with category **Integration**, then click **Add**.
 3. Find **Reachy Mini** in the HACS list and click **Download**.
 4. Restart Home Assistant. The first restart takes a little longer:
-   HA installs the camera's WebRTC dependency (`aiortc`), built from a
-   pinned commit of [aiortc on GitHub](https://github.com/aiortc/aiortc)
-   because no PyPI release yet accepts the `av` version HA pins, so the
-   host needs internet access. A failed install shows up in the log as
+   HA installs the camera's WebRTC dependency (`aiortc` from PyPI), so
+   the host needs internet access. A failed install shows up in the log as
    *"Setup failed for custom integration 'reachy_mini':
    Requirements ... not found"* — restart to retry. If it persists, the
    pip error logged just before it usually shows a version conflict with
